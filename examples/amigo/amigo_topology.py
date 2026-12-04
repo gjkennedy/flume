@@ -710,7 +710,6 @@ def create_plane_stress_von_mises_thermal(
     # Initialize the filter spaces
     soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
     geo_space = SolutionSpace({"geo": {("x", "y"): "H1"}})
-    data_space = _density_data_space(project)
 
     spaces = {"data": {("rho", "t"): "H1"}}
     data_space = _density_data_space(project, spaces=spaces)
@@ -770,6 +769,47 @@ def create_plane_stress_von_mises_thermal(
     L2 = FunctionSpace(func_space=Space.L2, degree=0)
     output_space = SolutionSpace({"output": {"vonMises": L2}})
     problem.add_field_output(model, output_space, targets, field_map)
+
+    # Build the model
+    if build:
+        model.build_module()
+
+    model.initialize()
+
+    return model, problem
+
+
+def create_volume_output(
+    mesh: Mesh,
+    targets: list[str],
+    build: bool = True,
+    project: bool = False,
+):
+    # Initialize the filter spaces
+    soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
+    geo_space = SolutionSpace({"geo": {("x", "y"): "H1"}})
+    data_space = _density_data_space(project)
+
+    def plane_stress_output(soln, data=None, geo=None):
+        outputs = {}
+        outputs["volume"] = _physical_density(data, project)
+        return outputs
+
+    # Create an amigo model for each mesh
+    problem = Problem(mesh, soln_space, geo_space, data_space)
+
+    # Create the filter model
+    model = problem.create_model("volume_output")
+
+    output_names = ["volume"]
+    output_map = {
+        "all": {
+            "names": output_names,
+            "target": targets,
+            "function": plane_stress_output,
+        }
+    }
+    problem.add_integrated_output(model, output_map=output_map)
 
     # Build the model
     if build:
