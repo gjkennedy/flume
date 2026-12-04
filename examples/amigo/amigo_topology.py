@@ -595,3 +595,186 @@ def create_plane_stress_geometric(
     model.initialize()
 
     return model, problem
+
+
+def create_plane_stress_thermal(
+    mesh: Mesh,
+    targets: list[str],
+    bc_lines: list[str],
+    traction_lines: list[str] | None = None,
+    traction_potential=None,
+    build: bool = True,
+    project: bool = False,
+    beta: float = 1.0,
+    eta: float = 0.5,
+    nonlinear_strain: bool = False,
+):
+    # Initialize the filter spaces
+    soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
+    geo_space = SolutionSpace({"geo": {("x", "y"): "H1"}})
+
+    spaces = {"data": {("rho", "t"): "H1"}}
+    data_space = _density_data_space(project, spaces=spaces)
+
+    def plane_stress_potential(soln, data=None, geo=None):
+        """Strain energy density (integrand of TPE equation)"""
+
+        rho = _physical_density(data, project)
+
+        # Material properties (hardcoded or pull from data)
+        E = 70e3
+        nu = 0.3
+        c = E / (1.0 - nu**2)  # poisson's ratio
+        alpha = 23.6e-6  # strain / C
+
+        # Get the change in temperature
+        t = data["t"].value
+
+        # Displacement gradients in physical space
+        ux, uy = soln["u"].grad
+        vx, vy = soln["v"].grad
+
+        # Strain components
+        if nonlinear_strain:
+            exx = ux + 0.5 * (ux**2 + vx**2) - alpha * t
+            eyy = vy + 0.5 * (uy**2 + vy**2) - alpha * t
+            exy = uy + vx + (ux * uy + vx * vy)
+        else:
+            exx = ux - alpha * t
+            eyy = vy - alpha * t
+            exy = uy + vx
+
+        # Compute the linearized stress components
+        sxx = c * (exx + nu * eyy)
+        syy = c * (eyy + nu * exx)
+        sxy = 0.5 * (1.0 - nu) * c * exy
+
+        # Set the panlty
+        eps = 1e-6
+        penalty = eps + (1.0 - eps) * rho**3
+
+        # Compute the strain energy from the linearized components
+        W = 0.5 * penalty * (sxx * exx + syy * eyy + sxy * exy)
+
+        return W
+
+    integrand_map = {
+        "all": {"target": targets, "integrand": plane_stress_potential},
+    }
+
+    if traction_potential is not None:
+        integrand_map["traction"] = {
+            "target": traction_lines,
+            "integrand": traction_potential,
+        }
+
+    bc_map = {
+        "bcs": {"type": "dirichlet", "target": bc_lines, "input": ["u", "v"]},
+    }
+
+    # Create an amigo model for each mesh
+    problem = Problem(
+        mesh,
+        soln_space,
+        geo_space,
+        data_space,
+        integrand_map=integrand_map,
+        bc_map=bc_map,
+    )
+
+    # Create the filter model
+    model = problem.create_model("plane_stress_thermal")
+
+    if project:
+        model.set_data("proj.beta", beta)
+        model.set_data("proj.eta", eta)
+
+    # Build the model
+    if build:
+        model.build_module()
+
+    model.initialize()
+
+    return model, problem
+
+
+def create_plane_stress_von_mises_thermal(
+    mesh: Mesh,
+    targets: list[str] = [],
+    build: bool = True,
+    project: bool = False,
+    beta: float = 1.0,
+    eta: float = 0.5,
+    nonlinear_strain: bool = False,
+):
+    # Initialize the filter spaces
+    soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
+    geo_space = SolutionSpace({"geo": {("x", "y"): "H1"}})
+    data_space = _density_data_space(project)
+
+    spaces = {"data": {("rho", "t"): "H1"}}
+    data_space = _density_data_space(project, spaces=spaces)
+
+    def von_mises_output(soln, data=None, geo=None):
+        rho = _physical_density(data, project)
+
+        # Material properties (hardcoded or pull from data)
+        E = 70e3
+        nu = 0.3
+        c = E / (1.0 - nu**2)  # poisson's ratio
+        alpha = 23.6e-6  # strain / C
+
+        # Get the change in temperature
+        t = data["t"].value
+
+        # Displacement gradients in physical space
+        ux, uy = soln["u"].grad
+        vx, vy = soln["v"].grad
+
+        # Strain components
+        if nonlinear_strain:
+            exx = ux + 0.5 * (ux**2 + vx**2) - alpha * t
+            eyy = vy + 0.5 * (uy**2 + vy**2) - alpha * t
+            exy = uy + vx + (ux * uy + vx * vy)
+        else:
+            exx = ux - alpha * t
+            eyy = vy - alpha * t
+            exy = uy + vx
+
+        # Compute the linearized stress components
+        sxx = c * (exx + nu * eyy)
+        syy = c * (eyy + nu * exx)
+        sxy = 0.5 * (1.0 - nu) * c * exy
+
+        vm = am.sqrt(sxx**2 + syy**2 - sxx * syy + 3 * sxy**2)
+
+        epsilon = 0.3
+        factor = rho / (rho + epsilon * (1.0 - rho))
+
+        outputs = {"vonMises": factor * vm}
+
+        return outputs
+
+    # Create an amigo model for each mesh
+    problem = Problem(mesh, soln_space, geo_space, data_space)
+
+    # Create the filter model
+    model = problem.create_model("thermal_von_mises")
+
+    if project:
+        model.set_data("proj.beta", beta)
+        model.set_data("proj.eta", eta)
+
+    field_map = {"shell": {"names": ["vonMises"], "function": von_mises_output}}
+
+    L2 = FunctionSpace(func_space=Space.L2, degree=0)
+    output_space = SolutionSpace({"output": {"vonMises": L2}})
+    problem.add_field_output(model, output_space, targets, field_map)
+
+    # Build the model
+    if build:
+        model.build_module()
+
+    model.initialize()
+
+    return model, problem
