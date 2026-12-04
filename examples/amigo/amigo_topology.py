@@ -184,10 +184,8 @@ def create_plane_stress(
             eyy = vy
             exy = uy + vx
 
-        penalty = rho**3 + 1e-6
-
         # Material properties (hardcoded or pull from data)
-        E = 70e3 * penalty  # + 1e-3
+        E = 70e3
         nu = 0.3
         c = E / (1.0 - nu**2)  # poisson's ratio
 
@@ -196,8 +194,11 @@ def create_plane_stress(
         syy = c * (eyy + nu * exx)
         sxy = 0.5 * (1.0 - nu) * c * exy
 
+        eps = 1e-3
+        penalty = eps + (1 - eps) * rho**3
+
         # Compute the strain energy from the linearized components
-        W = 0.5 * (sxx * exx + syy * eyy + sxy * exy)
+        W = 0.5 * penalty * (sxx * exx + syy * eyy + sxy * exy)
 
         return W
 
@@ -260,6 +261,7 @@ def create_plane_stress_von_mises(
     beta: float = 1.0,
     eta: float = 0.5,
     nonlinear_strain: bool = False,
+    allowable: float = 1.0,
 ):
     # Initialize the filter spaces
     soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
@@ -294,10 +296,11 @@ def create_plane_stress_von_mises(
 
         vm = am.sqrt(sxx**2 + syy**2 - sxx * syy + 3 * sxy**2)
 
+        # Epsilon relaxation factor
         epsilon = 0.3
         factor = rho / (rho + epsilon * (1.0 - rho))
 
-        outputs = {"vonMises": factor * vm}
+        outputs = {"vonMises": factor * vm / allowable}
 
         return outputs
 
@@ -784,6 +787,8 @@ def create_volume_output(
     targets: list[str],
     build: bool = True,
     project: bool = False,
+    beta: float = 1.0,
+    eta: float = 0.5,
 ):
     # Initialize the filter spaces
     soln_space = SolutionSpace({"soln": {("u", "v"): "H1"}})
@@ -800,6 +805,10 @@ def create_volume_output(
 
     # Create the filter model
     model = problem.create_model("volume_output")
+
+    if project:
+        model.set_data("proj.beta", beta)
+        model.set_data("proj.eta", eta)
 
     output_names = ["volume"]
     output_map = {

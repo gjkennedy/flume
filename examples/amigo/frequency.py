@@ -92,22 +92,36 @@ class BetaContinuation:
     physics, the volume constraint and the plots stay consistent.
     """
 
-    def __init__(self, models, beta0=1.0, beta_max=16.0, factor=2.0, every=10, eta=0.5):
+    def __init__(
+        self,
+        models,
+        beta0=1.0,
+        beta_max=16.0,
+        factor=2.0,
+        start_num=0,
+        every=10,
+        eta=0.5,
+    ):
         self.models = models
         self.beta0 = beta0
         self.beta_max = beta_max
         self.factor = factor
+        self.start_num = start_num
         self.every = every
         self.eta = eta
         self.beta = beta0
 
     def __call__(self, it_num):
-        beta = min(self.beta0 * self.factor ** (it_num // self.every), self.beta_max)
-        if beta != self.beta:
-            print(f"[continuation] iter {it_num}: beta {self.beta:g} -> {beta:g}")
-            self.beta = beta
-            for model in self.models:
-                set_projection(model, self.beta)
+        if it_num > self.start_num:
+            num = it_num - self.start_num
+            beta = min(
+                self.beta0 * self.factor ** (1 + (num // self.every)), self.beta_max
+            )
+            if beta != self.beta:
+                print(f"[continuation] iter {it_num}: beta {self.beta:g} -> {beta:g}")
+                self.beta = beta
+                for model in self.models:
+                    set_projection(model, self.beta)
 
     def project(self, rho):
         """Numpy projection at the current beta (for plotting)."""

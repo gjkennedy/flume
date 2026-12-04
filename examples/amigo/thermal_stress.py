@@ -23,10 +23,10 @@ args = parser.parse_args()
 
 mesh = Mesh("plate.inp")
 targets = ["SURFACE1"]
-lines = ["LINE1"]
+lines = ["LINE1", "LINE2", "LINE3", "LINE4"]
 
 # Create the filter
-filter_amigo_model, filter_problem = create_filter(mesh, targets, args.build)
+filter_amigo_model, filter_problem = create_filter(mesh, targets, args.build, R=0.05)
 
 # Create the thermal stress analysis
 thermal_amigo_model, thermal_problem = create_plane_stress_thermal(
@@ -111,12 +111,12 @@ system.graph_network("thermal_stress")
 
 # Set the objective as the maximum stress
 objective_name = "aggregation.ks_approx"
-system.declare_objective(global_obj_name=objective_name, obj_scale=1.0e-4)
+system.declare_objective(global_obj_name=objective_name, obj_scale=1.0)
 
 # Set the constraint on the volume
 volume_name = "output.outputs.volume[0]"
 system.declare_constraints(
-    global_con_name={volume_name: {"direction": "leq", "rhs": 0.25}}
+    global_con_name={volume_name: {"direction": "both", "rhs": 0.25}}
 )
 
 # Declare the design variables
@@ -137,7 +137,7 @@ system.declare_design_vars(global_var_name={design_name: {"lb": 1e-6, "ub": 1.0}
 interface = FlumeParOptInterface(flume_sys=system)  # , callback=visualizer)
 options = interface.get_paropt_default_options(".")
 options["algorithm"] = "mma"
-options["mma_max_iterations"] = 50
+options["mma_max_iterations"] = 100
 options["mma_move_limit"] = 1.0
 
 # Perform the optimization
