@@ -112,7 +112,7 @@ class BetaContinuation:
         self.beta = beta0
 
     def __call__(self, it_num):
-        if it_num > self.start_num:
+        if it_num >= self.start_num:
             num = it_num - self.start_num
             beta = min(
                 self.beta0 * self.factor ** (1 + (num // self.every)), self.beta_max

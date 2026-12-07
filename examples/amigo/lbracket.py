@@ -1,5 +1,5 @@
 import numpy as np
-from amigo.fem import Problem, Mesh, basis, build_grid
+from amigo.fem import Problem, Mesh, basis, build_grid, build_cell_grid
 import amigo as am
 import argparse
 from flume.interfaces.paropt_interface import FlumeParOptInterface
@@ -158,7 +158,7 @@ aggregation = KSAggregation(
     "aggregation",
     sub_analyses=[stress_flume],
     var_name="output.vonMises",
-    rho_ks=50.0,
+    rho_ks=75.0,
     ks_mode="max",
 )
 
@@ -217,7 +217,7 @@ interface = FlumeParOptInterface(
 )
 options = interface.get_paropt_default_options(prefix)
 options["algorithm"] = "mma"
-options["mma_max_iterations"] = 300
+options["mma_max_iterations"] = 250
 
 # Perform the optimization
 result = interface.optimize_system(options=options, check_gradients=False)
@@ -225,5 +225,10 @@ result = interface.optimize_system(options=options, check_gradients=False)
 x_flume = filter_amigo_model.create_vector()
 x_flume["soln.rho"] = filter_flume.outputs["data.rho"].value
 
-grid = build_grid(filter_problem, "rho", x_flume)
-grid.plot(scalars="rho", cmap="coolwarm", show_edges=False)
+stress = stress_flume.outputs["output.vonMises"].value
+
+grid = build_cell_grid(elasticity_problem, "stress", stress, domains=targets)
+grid.plot(scalars="stress", cmap="coolwarm", show_edges=False)
+
+# grid = build_grid(filter_problem, "rho", x_flume)
+# grid.plot(scalars="rho", cmap="coolwarm", show_edges=False)
