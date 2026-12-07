@@ -67,6 +67,44 @@ def traction_potential(soln, data=None, geo=None):
     return -3.0 * soln["v"].value
 
 
+class KSContinuation:
+    def __init__(
+        self,
+        obj_list,
+        start_num=100,
+        every=25,
+        rho_ks_init=50.0,
+        rho_ks_max=100.0,
+        rho_ks_increment=5.0,
+        other_continuation=None,
+    ):
+        self.obj_list = obj_list
+        self.start_num = start_num
+        self.every = every
+        self.rho_ks_init = rho_ks_init
+        self.rho_ks_max = rho_ks_max
+        self.rho_ks_increment = rho_ks_increment
+        self.other_continuation = other_continuation
+        self.rho_ks = self.rho_ks_init
+
+    def __call__(self, it_num):
+        if it_num >= self.start_num:
+            count = (it_num - self.start_num) // self.every
+            rho_ks = min(
+                self.rho_ks_init + self.rho_ks_increment * count, self.rho_ks_max
+            )
+            if self.rho_ks != rho_ks:
+                print(
+                    f"[continuation] iter {it_num}: rho_ks {self.rho_ks:g} -> {rho_ks:g}"
+                )
+                self.rho_ks = rho_ks
+                for obj in self.obj_list:
+                    obj.parameters["rho_ks"] = rho_ks
+
+        if self.other_continuation is not None:
+            self.other_continuation(it_num)
+
+
 # Set arguments
 parser = argparse.ArgumentParser()
 parser.add_argument(
@@ -158,7 +196,7 @@ aggregation = KSAggregation(
     "aggregation",
     sub_analyses=[stress_flume],
     var_name="output.vonMises",
-    rho_ks=75.0,
+    rho_ks=50.0,
     ks_mode="max",
 )
 
@@ -191,14 +229,24 @@ system.declare_design_vars(global_var_name={design_name: {"lb": 1e-6, "ub": 1.0}
 
 beta0 = 1.0
 eta = 0.5
-continuation = BetaContinuation(
+beta_continuation = BetaContinuation(
     [elasticity_amigo_model, stress_amigo_model, volume_amigo_model],
     beta0=beta0,
-    beta_max=16.0,
+    beta_max=8.0,
     factor=2.0,
     start_num=100,
     every=25,
     eta=eta,
+)
+
+continuation = KSContinuation(
+    [aggregation],
+    start_num=100,
+    every=10,
+    rho_ks_init=50.0,
+    rho_ks_max=150.0,
+    rho_ks_increment=10.0,
+    other_continuation=beta_continuation,
 )
 
 visualizer = DesignVisualizer(
@@ -208,7 +256,7 @@ visualizer = DesignVisualizer(
     every=10,
     live=False,
     save_dir=prefix,
-    project_fn=continuation.project,
+    project_fn=beta_continuation.project,
 )
 
 # Construct the interface
