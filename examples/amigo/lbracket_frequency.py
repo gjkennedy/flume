@@ -6,6 +6,7 @@ from flume.interfaces.paropt_interface import FlumeParOptInterface
 from flume.base_classes.system import System
 from flume.base_classes.amigo import AmigoStatic, AmigoOutput, AmigoEigenvalue
 from frequency import BetaContinuation, DesignVisualizer
+from lbracket import generate_mesh, KSContinuation
 
 from amigo_topology import (
     create_filter,
@@ -15,53 +16,6 @@ from amigo_topology import (
     create_plane_stress_mass,
 )
 from ks_aggregation import KSAggregation
-
-
-def generate_mesh():
-    import gmsh
-
-    # Before using any functions in the Python API, Gmsh must be initialized:
-    gmsh.initialize()
-
-    # Next we add a new model named "t1" (if gmsh.model.add() is not called a new
-    # unnamed model will be created on the fly, if necessary):
-    gmsh.model.add("lbracket")
-
-    # Mesh refinement
-    lc = 0.5
-
-    # Geometry definition
-    L = 100  # mm
-    h = 40
-
-    # Geometry points rectangle
-    gmsh.model.geo.addPoint(0, 0, 0, lc, 1)
-    gmsh.model.geo.addPoint(L, 0, 0, lc, 2)
-    gmsh.model.geo.addPoint(L, 0.85 * h, 0, lc, 3)
-    gmsh.model.geo.addPoint(L, h, 0, lc, 4)
-    gmsh.model.geo.addPoint(h, h, 0, lc, 5)
-    gmsh.model.geo.addPoint(h, L, 0, lc, 6)
-    gmsh.model.geo.addPoint(0, L, 0, lc, 7)
-
-    # Define lines
-    gmsh.model.geo.addLine(1, 2, 1)
-    gmsh.model.geo.addLine(2, 3, 2)
-    gmsh.model.geo.addLine(3, 4, 3)
-    gmsh.model.geo.addLine(4, 5, 4)
-    gmsh.model.geo.addLine(5, 6, 5)
-    gmsh.model.geo.addLine(6, 7, 6)
-    gmsh.model.geo.addLine(7, 1, 7)
-
-    # Define curve
-    gmsh.model.geo.addCurveLoop([1, 2, 3, 4, 5, 6, 7], 1, reorient=True)
-
-    gmsh.model.geo.addPlaneSurface([1], 1)
-    gmsh.model.geo.synchronize()
-    gmsh.model.mesh.setRecombine(2, 1)
-    gmsh.model.mesh.generate(2)
-
-    gmsh.write("lbracket.inp")
-    gmsh.finalize()
 
 
 def traction_potential(soln, data=None, geo=None):
@@ -80,12 +34,21 @@ parser.add_argument(
     default=False,
     help="Generate the mesh",
 )
+parser.add_argument(
+    "--target_frequency",
+    dest="target_frequency",
+    type=float,
+    default=0.3,
+    help="Target fundamental frequency",
+)
 args = parser.parse_args()
 
 if args.generate_mesh:
     generate_mesh()
 
-prefix = "./lbracket_freq_results"
+target_frequency = args.target_frequency
+
+prefix = "./lbracket_freq_results_" + f"{target_frequency:.4f}".rstrip("0").rstrip(".")
 mesh = Mesh("lbracket.inp")
 targets = ["SURFACE1"]
 lines = ["LINE6"]  # Fixed boundary condition
@@ -187,14 +150,14 @@ eigenvalue = AmigoEigenvalue(
 )
 
 # Construct the Flume node that computes the minimum frequency
-rho_ks = 100.0
+rho_ks_init = 50.0
 ks_mode = "min"
 
 min_eigenvalue = KSAggregation(
     obj_name="min_eig",
     sub_analyses=[eigenvalue],
     var_name="lam",
-    rho_ks=rho_ks,
+    rho_ks=rho_ks_init,
     N=N,
     ks_mode=ks_mode,
 )
@@ -221,7 +184,6 @@ target_volume = 0.3 * volume
 # Set the constraint on the volume
 volume_name = "output.outputs.volume[0]"
 
-target_frequency = 0.35
 target_eigenvalue = target_frequency**2
 freq_name = "min_eig.ks_approx"
 
@@ -238,14 +200,24 @@ system.declare_design_vars(global_var_name={design_name: {"lb": 1e-6, "ub": 1.0}
 
 beta0 = 1.0
 eta = 0.5
-continuation = BetaContinuation(
+beta_continuation = BetaContinuation(
     [elasticity_amigo_model, stress_amigo_model, volume_amigo_model],
     beta0=beta0,
-    beta_max=16.0,
+    beta_max=8.0,
     factor=2.0,
     start_num=100,
     every=25,
     eta=eta,
+)
+
+continuation = KSContinuation(
+    [aggregation],
+    start_num=100,
+    every=10,
+    rho_ks_init=50.0,
+    rho_ks_max=150.0,
+    rho_ks_increment=10.0,
+    other_continuation=beta_continuation,
 )
 
 visualizer = DesignVisualizer(
@@ -254,17 +226,17 @@ visualizer = DesignVisualizer(
     filter_flume,
     every=10,
     live=False,
-    save_dir="lbracket_freq_results",
-    project_fn=continuation.project,
+    save_dir=prefix,
+    project_fn=beta_continuation.project,
 )
 
 # Construct the interface
 interface = FlumeParOptInterface(
     flume_sys=system, update=continuation, callback=visualizer
 )
-options = interface.get_paropt_default_options("./lbracket_freq_results/")
+options = interface.get_paropt_default_options(f"./{prefix}")
 options["algorithm"] = "mma"
-options["mma_max_iterations"] = 250
+options["mma_max_iterations"] = 300
 
 # Perform the optimization
 result = interface.optimize_system(options=options, check_gradients=False)

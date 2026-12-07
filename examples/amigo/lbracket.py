@@ -105,178 +105,183 @@ class KSContinuation:
             self.other_continuation(it_num)
 
 
-# Set arguments
-parser = argparse.ArgumentParser()
-parser.add_argument(
-    "--build", dest="build", action="store_true", default=False, help="Enable building"
-)
-parser.add_argument(
-    "--generate_mesh",
-    dest="generate_mesh",
-    action="store_true",
-    default=False,
-    help="Generate the mesh",
-)
-args = parser.parse_args()
+if __name__ == "__main__":
+    # Set arguments
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--build",
+        dest="build",
+        action="store_true",
+        default=False,
+        help="Enable building",
+    )
+    parser.add_argument(
+        "--generate_mesh",
+        dest="generate_mesh",
+        action="store_true",
+        default=False,
+        help="Generate the mesh",
+    )
+    args = parser.parse_args()
 
-if args.generate_mesh:
-    generate_mesh()
+    if args.generate_mesh:
+        generate_mesh()
 
-prefix = "./lbracket_results/"
-mesh = Mesh("lbracket.inp")
-targets = ["SURFACE1"]
-lines = ["LINE6"]  # Fixed boundary condition
-traction_lines = ["LINE3"]  # Boundary for the traction load
+    prefix = "./lbracket_results/"
+    mesh = Mesh("lbracket.inp")
+    targets = ["SURFACE1"]
+    lines = ["LINE6"]  # Fixed boundary condition
+    traction_lines = ["LINE3"]  # Boundary for the traction load
 
-# Create the filter
-filter_amigo_model, filter_problem = create_filter(mesh, targets, args.build, R=4.0)
+    # Create the filter
+    filter_amigo_model, filter_problem = create_filter(mesh, targets, args.build, R=4.0)
 
-# Create the stress analysis
-elasticity_amigo_model, elasticity_problem = create_plane_stress(
-    mesh,
-    targets,
-    lines,
-    traction_lines,
-    traction_potential,
-    build=args.build,
-    project=True,
-)
+    # Create the stress analysis
+    elasticity_amigo_model, elasticity_problem = create_plane_stress(
+        mesh,
+        targets,
+        lines,
+        traction_lines,
+        traction_potential,
+        build=args.build,
+        project=True,
+    )
 
-# Create the von Mises stress model
-stress_amigo_model, stress_problem = create_plane_stress_von_mises(
-    mesh, targets, build=args.build, allowable=120.0, project=True
-)
+    # Create the von Mises stress model
+    stress_amigo_model, stress_problem = create_plane_stress_von_mises(
+        mesh, targets, build=args.build, allowable=120.0, project=True
+    )
 
-# Create the volume output
-volume_amigo_model, volume_problem = create_volume_output(
-    mesh, targets, build=args.build, project=True
-)
+    # Create the volume output
+    volume_amigo_model, volume_problem = create_volume_output(
+        mesh, targets, build=args.build, project=True
+    )
 
-# Create the filter problem
-filter_flume = AmigoStatic(
-    filter_amigo_model,
-    "filter",
-    data_names=["data.xdv"],
-    output_names={"soln.rho": "data.rho"},
-)
-vec = filter_amigo_model.create_vector()
-filter_flume.set_var_values({"data.xdv": 0.25 * np.ones(len(vec[:]))})
+    # Create the filter problem
+    filter_flume = AmigoStatic(
+        filter_amigo_model,
+        "filter",
+        data_names=["data.xdv"],
+        output_names={"soln.rho": "data.rho"},
+    )
+    vec = filter_amigo_model.create_vector()
+    filter_flume.set_var_values({"data.xdv": 0.25 * np.ones(len(vec[:]))})
 
-# Construct the Flume node that computes the displacement solution field
-elasticity_flume = AmigoStatic(
-    elasticity_amigo_model,
-    "elasticity",
-    data_names=["data.rho"],
-    output_names={"soln.u": "soln.u", "soln.v": "soln.v"},
-    sub_analyses=[filter_flume],
-)
+    # Construct the Flume node that computes the displacement solution field
+    elasticity_flume = AmigoStatic(
+        elasticity_amigo_model,
+        "elasticity",
+        data_names=["data.rho"],
+        output_names={"soln.u": "soln.u", "soln.v": "soln.v"},
+        sub_analyses=[filter_flume],
+    )
 
-# Construct the Flume node that outputs the volume
-stress_flume = AmigoOutput(
-    stress_amigo_model,
-    "stress",
-    data_names=["data.rho"],
-    input_names=["soln.u", "soln.v"],
-    output_names=["output.vonMises"],
-    sub_analyses=[elasticity_flume, filter_flume],
-)
+    # Construct the Flume node that outputs the volume
+    stress_flume = AmigoOutput(
+        stress_amigo_model,
+        "stress",
+        data_names=["data.rho"],
+        input_names=["soln.u", "soln.v"],
+        output_names=["output.vonMises"],
+        sub_analyses=[elasticity_flume, filter_flume],
+    )
 
-# Construct the Flume node that outputs the volume
-volume_flume = AmigoOutput(
-    volume_amigo_model,
-    "output",
-    input_names=[],
-    data_names=["data.rho"],
-    output_names=["outputs.volume[0]"],
-    sub_analyses=[filter_flume],
-)
+    # Construct the Flume node that outputs the volume
+    volume_flume = AmigoOutput(
+        volume_amigo_model,
+        "output",
+        input_names=[],
+        data_names=["data.rho"],
+        output_names=["outputs.volume[0]"],
+        sub_analyses=[filter_flume],
+    )
 
-# Construct the object that approximates the max elemental stress with KS aggregation
-aggregation = KSAggregation(
-    "aggregation",
-    sub_analyses=[stress_flume],
-    var_name="output.vonMises",
-    rho_ks=50.0,
-    ks_mode="max",
-)
+    # Construct the object that approximates the max elemental stress with KS aggregation
+    aggregation = KSAggregation(
+        "aggregation",
+        sub_analyses=[stress_flume],
+        var_name="output.vonMises",
+        rho_ks=50.0,
+        ks_mode="max",
+    )
 
-# Construct the System for the stress minimization problem with a volume constraint
-system = System(
-    "system", top_level_analysis_list=[volume_flume, aggregation], log_prefix=prefix
-)
+    # Construct the System for the stress minimization problem with a volume constraint
+    system = System(
+        "system", top_level_analysis_list=[volume_flume, aggregation], log_prefix=prefix
+    )
 
-# Graph the networ,
-system.graph_network("lbracket")
+    # Graph the networ,
+    system.graph_network("lbracket")
 
-# Set the objective as the maximum stress
-objective_name = "aggregation.ks_approx"
-system.declare_objective(global_obj_name=objective_name, obj_scale=1.0)
+    # Set the objective as the maximum stress
+    objective_name = "aggregation.ks_approx"
+    system.declare_objective(global_obj_name=objective_name, obj_scale=1.0)
 
-L = 100
-h = 40
-volume = 2 * h * L - h**2
-target_volume = 0.3 * volume
+    L = 100
+    h = 40
+    volume = 2 * h * L - h**2
+    target_volume = 0.3 * volume
 
-# Set the constraint on the volume
-volume_name = "output.outputs.volume[0]"
-system.declare_constraints(
-    global_con_name={volume_name: {"direction": "leq", "rhs": target_volume}}
-)
+    # Set the constraint on the volume
+    volume_name = "output.outputs.volume[0]"
+    system.declare_constraints(
+        global_con_name={volume_name: {"direction": "leq", "rhs": target_volume}}
+    )
 
-# Declare the design variables
-design_name = "filter.data.xdv"
-system.declare_design_vars(global_var_name={design_name: {"lb": 1e-6, "ub": 1.0}})
+    # Declare the design variables
+    design_name = "filter.data.xdv"
+    system.declare_design_vars(global_var_name={design_name: {"lb": 1e-6, "ub": 1.0}})
 
-beta0 = 1.0
-eta = 0.5
-beta_continuation = BetaContinuation(
-    [elasticity_amigo_model, stress_amigo_model, volume_amigo_model],
-    beta0=beta0,
-    beta_max=8.0,
-    factor=2.0,
-    start_num=100,
-    every=25,
-    eta=eta,
-)
+    beta0 = 1.0
+    eta = 0.5
+    beta_continuation = BetaContinuation(
+        [elasticity_amigo_model, stress_amigo_model, volume_amigo_model],
+        beta0=beta0,
+        beta_max=8.0,
+        factor=2.0,
+        start_num=100,
+        every=25,
+        eta=eta,
+    )
 
-continuation = KSContinuation(
-    [aggregation],
-    start_num=100,
-    every=10,
-    rho_ks_init=50.0,
-    rho_ks_max=150.0,
-    rho_ks_increment=10.0,
-    other_continuation=beta_continuation,
-)
+    continuation = KSContinuation(
+        [aggregation],
+        start_num=100,
+        every=10,
+        rho_ks_init=50.0,
+        rho_ks_max=150.0,
+        rho_ks_increment=10.0,
+        other_continuation=beta_continuation,
+    )
 
-visualizer = DesignVisualizer(
-    filter_problem,
-    filter_amigo_model,
-    filter_flume,
-    every=10,
-    live=False,
-    save_dir=prefix,
-    project_fn=beta_continuation.project,
-)
+    visualizer = DesignVisualizer(
+        filter_problem,
+        filter_amigo_model,
+        filter_flume,
+        every=10,
+        live=False,
+        save_dir=prefix,
+        project_fn=beta_continuation.project,
+    )
 
-# Construct the interface
-interface = FlumeParOptInterface(
-    flume_sys=system, update=continuation, callback=visualizer
-)
-options = interface.get_paropt_default_options(prefix)
-options["algorithm"] = "mma"
-options["mma_max_iterations"] = 250
+    # Construct the interface
+    interface = FlumeParOptInterface(
+        flume_sys=system, update=continuation, callback=visualizer
+    )
+    options = interface.get_paropt_default_options(prefix)
+    options["algorithm"] = "mma"
+    options["mma_max_iterations"] = 250
 
-# Perform the optimization
-result = interface.optimize_system(options=options, check_gradients=False)
+    # Perform the optimization
+    result = interface.optimize_system(options=options, check_gradients=False)
 
-x_flume = filter_amigo_model.create_vector()
-x_flume["soln.rho"] = filter_flume.outputs["data.rho"].value
+    x_flume = filter_amigo_model.create_vector()
+    x_flume["soln.rho"] = filter_flume.outputs["data.rho"].value
 
-stress = stress_flume.outputs["output.vonMises"].value
+    stress = stress_flume.outputs["output.vonMises"].value
 
-grid = build_cell_grid(elasticity_problem, "stress", stress, domains=targets)
-grid.plot(scalars="stress", cmap="coolwarm", show_edges=False)
+    grid = build_cell_grid(elasticity_problem, "stress", stress, domains=targets)
+    grid.plot(scalars="stress", cmap="coolwarm", show_edges=False)
 
-# grid = build_grid(filter_problem, "rho", x_flume)
-# grid.plot(scalars="rho", cmap="coolwarm", show_edges=False)
+    # grid = build_grid(filter_problem, "rho", x_flume)
+    # grid.plot(scalars="rho", cmap="coolwarm", show_edges=False)
