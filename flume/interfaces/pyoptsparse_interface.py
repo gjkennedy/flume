@@ -537,7 +537,6 @@ class FlumePyOptSparseInterface:
             options["Summary file"] = os.path.join(
                 self.flume_sys.log_prefix, "SNOPT_summary.out"
             )
-            options["Verify level"] = 3
         elif optimizer.lower() == "ipopt":
             options = opt.getOptions()
             options["output_file"] = os.path.join(

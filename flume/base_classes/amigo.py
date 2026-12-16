@@ -46,8 +46,14 @@ class AmigoStatic(Analysis):
         self.variables = {}
         data = self.model.get_data_vector()
         for name in self.data_names:
+            value = data[name]
+
+            # If the value is an array of length one, convert to scalar
+            if value.shape == (1,):
+                value = value[0]
+
             self.variables[name] = State(
-                value=data[name], desc="design variables", source=self
+                value=value, desc="design variables", source=self
             )
 
         # Set up the LDL solver
@@ -135,7 +141,10 @@ class AmigoStatic(Analysis):
         # Compute dr/dx^{T} * psi
         self.deriv[:] = grad_wrt_data.T @ self.residual[:]
         for name in self.data_names:
-            self.variables[name].deriv += self.deriv[name]
+            value = self.deriv[name]
+            if value.shape == (1,):
+                value = value[0]
+            self.variables[name].deriv += value
 
         return
 
@@ -170,14 +179,23 @@ class AmigoOutput(Analysis):
         # Set the state variable as the input
         self.variables = {}
         for name in self.input_names:
+            value = self.state[name]
+            if value.shape == (1,):
+                value = value[0]
+
             self.variables[name] = State(
-                value=self.state[name], desc="state variables", source=self
+                value=value, desc="state variables", source=self
             )
 
         data = self.model.get_data_vector()
         for name in self.data_names:
+            # If the value is an array of length one, convert to scalar
+            value = data[name]
+            if value.shape == (1,):
+                value = value[0]
+
             self.variables[name] = State(
-                value=data[name], desc="design variables", source=self
+                value=value, desc="design variables", source=self
             )
 
         # Create the output Jacobians
@@ -200,9 +218,10 @@ class AmigoOutput(Analysis):
 
         self.outputs = {}
         for name in self.output_names:
-            self.outputs[name] = State(
-                value=self.output_vec[name], desc=f"output {name}", source=self
-            )
+            value = self.output_vec[name]
+            if value.shape == (1,):
+                value = value[0]
+            self.outputs[name] = State(value=value, desc=f"output {name}", source=self)
 
         return
 
@@ -221,11 +240,17 @@ class AmigoOutput(Analysis):
 
         self.state_deriv[:] = out_wrt_input.T @ self.output_vec[:]
         for name in self.input_names:
-            self.variables[name].deriv += self.state_deriv[name]
+            value = self.state_deriv[name]
+            if value.shape == (1,):
+                value = value[0]
+            self.variables[name].deriv += value
 
         self.data_deriv[:] = out_wrt_data.T @ self.output_vec[:]
         for name in self.data_names:
-            self.variables[name].deriv += self.data_deriv[name]
+            value = self.data_deriv[name]
+            if value.shape == (1,):
+                value = value[0]
+            self.variables[name].deriv += value
 
         pass
 

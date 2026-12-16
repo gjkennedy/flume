@@ -171,11 +171,16 @@ class Analysis:
                 else:
                     complex_check = isinstance(variables[var], complex)
 
-                if (
-                    isinstance(variables[var], self.variables[var].data_type)
-                    or complex_check
-                ):
+                dtype = self.variables[var].data_type
+                value = variables[var]
+                is_valid = isinstance(value, dtype) or (
+                    isinstance(value, (float, int, complex, np.number))
+                    and np.can_cast(
+                        np.dtype(type(value)), np.dtype(dtype), casting="safe"
+                    )
+                )
 
+                if is_valid or complex_check:
                     # If the variable is a numpy array and has a defined shape, check to make sure the shape of the input variable matches the expected shape; if the shapes do not match, an error is raised
                     if (
                         hasattr(self.variables[var], "shape")

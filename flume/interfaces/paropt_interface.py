@@ -136,9 +136,9 @@ class FlumeParOptInterface:
             )[local_name]
 
             # Extract the number of design variables associated with the current variable
-            if isinstance(var_i, float):
-                ndvs_i = 1
-            elif isinstance(var_i, np.ndarray):
+            # if isinstance(var_i, float):
+            ndvs_i = 1
+            if isinstance(var_i, np.ndarray):
                 ndvs_i = np.size(var_i)
 
             # Store the start and end indices for the current design variable, which is used to set/extract the variables from the x PVec
@@ -542,6 +542,7 @@ class FlumeParOptInterface:
         algorithm: str = "tr",
         options: dict = None,
         check_gradients: bool = False,
+        dh_fd: float = 1e-6,
     ) -> tuple[np.ndarray, float, list, ParOpt.Optimizer]:
         """
         Performs optimization on the Flume System using ParOpt. Assumes that the user has set the expected initial values for the Flume Analysis instances prior to calling this method (otherwise the defaults for the Flume Analyses will be used).
@@ -590,7 +591,7 @@ class FlumeParOptInterface:
         if check_gradients:
             print("Performing ParOpt Gradient check:")
             for i in range(3):
-                paroptprob.checkGradients(1e-6)
+                paroptprob.checkGradients(dh_fd)
             return
 
         # Perform the optimization
